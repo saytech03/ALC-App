@@ -109,7 +109,7 @@ const EventCard = ({ event, activeStatus }) => {
           <img 
             src={display.image || 'https://picsum.photos/800/600'} 
             alt={display.title} 
-            className="h-56 w-full object-cover md:h-full"
+            className="aspect-video w-full object-cover md:aspect-auto md:h-full"
             onError={(e) => {
               e.target.onerror = null;
               e.target.src = 'https://picsum.photos/800/600';

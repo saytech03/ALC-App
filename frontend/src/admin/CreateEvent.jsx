@@ -26,11 +26,15 @@ import { useAuth } from '../store/AuthContext';
 import authService from '../store/authService';
 import {
   EVENT_TYPES,
-  findCanonicalEventType,
   getLegacyEventTypeNote,
   isValidEventType,
   normalizeEventTypeForDropdown,
 } from '../constants/eventTypes';
+import {
+  POSTER_SPEC,
+  validatePosterFile,
+  validatePosterFileMetadata,
+} from '../constants/posterConfig';
 import {
   formatServerDateTimeIst12Hour,
   formatTime12Hour,
@@ -100,7 +104,17 @@ const Field = ({ label, children }) => (
   </label>
 );
 
-const UpcomingFields = ({ form, setFormValue, setImageValue, preview, setPreview, createMode = false, legacyTypeNote = '' }) => (
+const UpcomingFields = ({
+  form,
+  setFormValue,
+  setImageValue,
+  preview,
+  setPreview,
+  createMode = false,
+  legacyTypeNote = '',
+  posterError = '',
+  posterMeta = null,
+}) => (
   <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
     <Field label="Type of Event *">
       <select className={inputClass} value={form.typeOfEvent} onChange={(e) => setFormValue('typeOfEvent', e.target.value)} required={createMode}>
@@ -171,13 +185,44 @@ const UpcomingFields = ({ form, setFormValue, setImageValue, preview, setPreview
     </Field>
     <div className="md:col-span-2">
       <Field label={createMode ? 'Event Poster *' : 'Event Poster'}>
-        <div className="flex flex-col gap-4 rounded-lg border border-dashed border-gray-300 bg-gray-50 p-4 md:flex-row md:items-center">
-          {preview ? <img src={preview} alt="Event poster preview" className="h-32 w-52 rounded-lg object-cover" /> : <div className="flex h-32 w-52 items-center justify-center rounded-lg bg-white text-gray-400"><Image /></div>}
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-gray-900 px-4 py-3 text-sm font-semibold text-white hover:bg-black">
-            <Upload className="h-4 w-4" />
-            {preview ? 'Replace Poster' : 'Upload Poster'}
-            <input type="file" accept="image/*" className="hidden" required={createMode} onChange={(e) => setImageValue('image', e.target.files?.[0], setPreview)} />
-          </label>
+        <div className="space-y-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 p-4">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center">
+            {preview ? (
+              <div className="relative aspect-video w-64 overflow-hidden rounded-lg border border-gray-200 bg-white">
+                <img src={preview} alt="Event poster preview" className="h-full w-full object-cover" />
+              </div>
+            ) : (
+              <div className="flex aspect-video w-64 flex-col items-center justify-center rounded-lg border border-gray-200 bg-white text-xs text-gray-400">
+                <Image className="mb-1 h-6 w-6" />
+                <span>16:9 Preview</span>
+              </div>
+            )}
+            <div className="space-y-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-gray-900 px-4 py-3 text-sm font-semibold text-white hover:bg-black">
+                <Upload className="h-4 w-4" />
+                {preview ? 'Replace Poster' : 'Upload Poster'}
+                <input
+                  type="file"
+                  accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    setImageValue('image', file, setPreview);
+                  }}
+                />
+              </label>
+              {posterMeta?.width && posterMeta?.height && (
+                <p className="text-xs font-medium text-green-700">
+                  Selected image: {posterMeta.width} × {posterMeta.height} px
+                </p>
+              )}
+              <p className="text-xs text-gray-500">{POSTER_SPEC.HELPER_TEXT}</p>
+            </div>
+          </div>
+          {posterError && (
+            <p className="text-xs font-medium text-red-600">{posterError}</p>
+          )}
         </div>
       </Field>
     </div>
@@ -189,6 +234,8 @@ const CreateEvent = () => {
   const [loading, setLoading] = useState(false);
   const [createForm, setCreateForm] = useState(initialUpcomingForm);
   const [createPreview, setCreatePreview] = useState('');
+  const [createPosterError, setCreatePosterError] = useState('');
+  const [createPosterMeta, setCreatePosterMeta] = useState(null);
   const [createdEvent, setCreatedEvent] = useState(null);
 
   const [filters, setFilters] = useState({ query: '', status: 'all', typeOfEvent: 'all' });
@@ -203,6 +250,8 @@ const CreateEvent = () => {
 
   const [upcomingForm, setUpcomingForm] = useState(initialUpcomingForm);
   const [upcomingPreview, setUpcomingPreview] = useState('');
+  const [upcomingPosterError, setUpcomingPosterError] = useState('');
+  const [upcomingPosterMeta, setUpcomingPosterMeta] = useState(null);
   const [archivedForm, setArchivedForm] = useState(initialArchivedForm);
   const [archivedPreview1, setArchivedPreview1] = useState('');
   const [archivedPreview2, setArchivedPreview2] = useState('');
@@ -227,17 +276,54 @@ const CreateEvent = () => {
     setter((current) => ({ ...current, [field]: value }));
   };
 
-  const setImageValue = (setter, previewSetter, field, file) => {
-    setter((current) => ({ ...current, [field]: file || null }));
-    previewSetter(file ? URL.createObjectURL(file) : '');
+  const setImageValue = (setter, previewSetter, field, file, errorSetter, metaSetter) => {
+    if (!file) {
+      setter((current) => ({ ...current, [field]: null }));
+      previewSetter('');
+      errorSetter?.('');
+      metaSetter?.(null);
+      return;
+    }
+
+    const metaError = validatePosterFileMetadata(file);
+    if (metaError) {
+      setter((current) => ({ ...current, [field]: null }));
+      errorSetter?.(metaError);
+      metaSetter?.(null);
+      toast.error(metaError);
+      return;
+    }
+
+    errorSetter?.('');
+    setter((current) => ({ ...current, [field]: file }));
+    previewSetter((prev) => {
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(file);
+    });
+  };
+
+  const setValidatedPosterValue = async (setter, previewSetter, errorSetter, metaSetter, field, file, fallbackPreview = '') => {
+    if (!file) return;
+    const result = await validatePosterFile(file);
+    if (!result.valid) {
+      setter((current) => ({ ...current, [field]: null }));
+      previewSetter(fallbackPreview);
+      errorSetter(result.error);
+      metaSetter(null);
+      toast.error(result.error);
+      return;
+    }
+    errorSetter('');
+    metaSetter({ width: result.width, height: result.height });
+    setter((current) => ({ ...current, [field]: file }));
+    previewSetter((prev) => {
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return result.previewUrl;
+    });
   };
 
   const bindForm = (setter) => (field, value) => {
     setFormValue(setter, field, value);
-  };
-
-  const bindImage = (setter) => (field, file, previewSetter) => {
-    setImageValue(setter, previewSetter, field, file);
   };
 
   const buildArchivedPayload = () => ({
@@ -283,7 +369,7 @@ const CreateEvent = () => {
     } finally {
       setSearchLoading(false);
     }
-  }, [filters.query, filters.status, handleAuthFailure]);
+  }, [filters.query, filters.status, filters.typeOfEvent, handleAuthFailure]);
 
   useEffect(() => {
     if (activeTab !== 'manage') return;
@@ -310,6 +396,8 @@ const CreateEvent = () => {
       eventSpeakerOverview: selectedEvent.eventSpeakerOverview || '',
     });
     setUpcomingPreview(selectedEvent.image || '');
+    setUpcomingPosterError('');
+    setUpcomingPosterMeta(null);
     setArchivedForm({
       archievedEventName: selectedEvent.archievedEventName || '',
       archievedEventSpeakerName: selectedEvent.archievedEventSpeakerName || '',
@@ -352,12 +440,24 @@ const CreateEvent = () => {
       toast.error('End time must be after start time.');
       return;
     }
+    if (!createForm.image) {
+      const msg = 'Please upload an event poster image (recommended: 1280 x 720 px, JPG or PNG).';
+      setCreatePosterError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (createPosterError) {
+      toast.error(createPosterError);
+      return;
+    }
     setLoading(true);
     try {
       const response = await authService.createUpcomingEvent(createForm);
       setCreatedEvent(response.data);
       setCreateForm(initialUpcomingForm);
       setCreatePreview('');
+      setCreatePosterError('');
+      setCreatePosterMeta(null);
       toast.success(`${response.message || 'Upcoming event created.'} ID: ${response.data?.eventId}`);
     } catch (error) {
       if (handleAuthFailure(error)) return;
@@ -526,7 +626,18 @@ const CreateEvent = () => {
                     <span>Created event ID: <strong>{createdEvent.eventId}</strong></span>
                   </div>
                 )}
-                <UpcomingFields form={createForm} setFormValue={bindForm(setCreateForm)} setImageValue={bindImage(setCreateForm)} preview={createPreview} setPreview={setCreatePreview} createMode />
+                <UpcomingFields
+                  form={createForm}
+                  setFormValue={bindForm(setCreateForm)}
+                  setImageValue={(field, file, previewSetter) =>
+                    setValidatedPosterValue(setCreateForm, previewSetter, setCreatePosterError, setCreatePosterMeta, field, file, '')
+                  }
+                  preview={createPreview}
+                  setPreview={setCreatePreview}
+                  posterError={createPosterError}
+                  posterMeta={createPosterMeta}
+                  createMode
+                />
                 <button disabled={loading} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
                   <Save className="h-5 w-5" />
                   {loading ? 'Creating...' : 'Create Upcoming Event'}
@@ -691,10 +802,22 @@ const CreateEvent = () => {
                             <UpcomingFields
                               form={upcomingForm}
                               setFormValue={bindForm(setUpcomingForm)}
-                              setImageValue={bindImage(setUpcomingForm)}
+                              setImageValue={(field, file, previewSetter) =>
+                                setValidatedPosterValue(
+                                  setUpcomingForm,
+                                  previewSetter,
+                                  setUpcomingPosterError,
+                                  setUpcomingPosterMeta,
+                                  field,
+                                  file,
+                                  selectedEvent.image || ''
+                                )
+                              }
                               preview={upcomingPreview}
                               setPreview={setUpcomingPreview}
                               legacyTypeNote={getLegacyEventTypeNote(selectedEvent.typeOfEvent)}
+                              posterError={upcomingPosterError}
+                              posterMeta={upcomingPosterMeta}
                             />
                             <button disabled={loading} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
                               <Save className="h-4 w-4" /> Save Upcoming Changes
@@ -752,8 +875,9 @@ const CreateEvent = () => {
                                     {preview && <img src={preview} alt={label} className="mb-3 h-32 w-full rounded-lg object-cover" />}
                                     <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-gray-900 px-4 py-3 text-sm font-semibold text-white hover:bg-black">
                                       <Upload className="h-4 w-4" /> {preview ? 'Replace Image' : 'Upload Image'}
-                                      <input type="file" accept="image/*" className="hidden" onChange={(e) => setImageValue(setArchivedForm, previewSetter, field, e.target.files?.[0])} />
+                                      <input type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" className="hidden" onChange={(e) => setImageValue(setArchivedForm, previewSetter, field, e.target.files?.[0])} />
                                     </label>
+                                    <p className="mt-2 text-xs text-gray-500">Formats: JPG, JPEG, PNG · Max size: 5 MB</p>
                                   </div>
                                 </Field>
                               ))}
