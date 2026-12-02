@@ -388,7 +388,9 @@ class AuthService {
   async searchEvents(filters = {}, adminToken) {
     const token = this.getRequiredAdminToken(adminToken);
     const params = new URLSearchParams();
-    if (filters.eventId) params.set('event_id', filters.eventId);
+    const rawQuery = typeof filters.query === 'string' ? filters.query : filters.eventId;
+    const normalizedQuery = rawQuery ? rawQuery.trim().replace(/\s+/g, ' ') : '';
+    if (normalizedQuery) params.set('q', normalizedQuery);
     if (filters.status && filters.status !== 'all') params.set('status', filters.status);
 
     const query = params.toString() ? `?${params.toString()}` : '';

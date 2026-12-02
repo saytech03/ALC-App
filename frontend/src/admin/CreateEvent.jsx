@@ -140,7 +140,7 @@ const CreateEvent = () => {
   const [createPreview, setCreatePreview] = useState('');
   const [createdEvent, setCreatedEvent] = useState(null);
 
-  const [filters, setFilters] = useState({ eventId: '', status: 'all' });
+  const [filters, setFilters] = useState({ query: '', status: 'all' });
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [searchAuthError, setSearchAuthError] = useState(false);
@@ -214,7 +214,7 @@ const CreateEvent = () => {
     setSearchAuthError(false);
     try {
       const response = await authService.searchEvents({
-        eventId: filters.eventId.trim(),
+        query: filters.query,
         status: filters.status,
       });
       const loadedEvents = response.data || [];
@@ -229,16 +229,16 @@ const CreateEvent = () => {
     } finally {
       setSearchLoading(false);
     }
-  }, [filters.eventId, filters.status, handleAuthFailure]);
+  }, [filters.query, filters.status, handleAuthFailure]);
 
   useEffect(() => {
     if (activeTab !== 'manage') return;
     const searchTimer = setTimeout(() => {
       searchEvents();
-    }, 300);
+    }, 350);
 
     return () => clearTimeout(searchTimer);
-  }, [activeTab, filters.eventId, filters.status, searchEvents]);
+  }, [activeTab, filters.query, filters.status, searchEvents]);
 
   useEffect(() => {
     if (!selectedEvent) return;
@@ -443,18 +443,42 @@ const CreateEvent = () => {
                 <aside className="space-y-5">
                   <div className="rounded-xl border border-gray-200 bg-gray-50 p-5">
                     <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-gray-900"><Search className="h-5 w-5" /> Search Events</h2>
-                    <div className="space-y-3">
-                      <input className={inputClass} value={filters.eventId} onChange={(e) => setFilters((current) => ({ ...current, eventId: e.target.value }))} placeholder="Event ID, e.g. ALCWBEID0005" />
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        searchEvents();
+                      }}
+                      className="space-y-3"
+                    >
+                      <div className="relative">
+                        <input
+                          className={`${inputClass} pr-10`}
+                          value={filters.query}
+                          onChange={(e) => setFilters((current) => ({ ...current, query: e.target.value }))}
+                          placeholder="Search by speaker or topic name..."
+                          aria-label="Search events by speaker or topic name"
+                        />
+                        {filters.query && (
+                          <button
+                            type="button"
+                            onClick={() => setFilters((current) => ({ ...current, query: '' }))}
+                            aria-label="Clear search"
+                            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-gray-400 hover:bg-gray-200 hover:text-gray-700"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
                       <select className={inputClass} value={filters.status} onChange={(e) => setFilters((current) => ({ ...current, status: e.target.value }))}>
                         <option value="all">All Status</option>
                         <option value="upcoming">Upcoming</option>
                         <option value="archived">Archived</option>
                       </select>
-                      <button onClick={searchEvents} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gray-900 px-4 py-3 font-semibold text-white hover:bg-black">
+                      <button type="submit" className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gray-900 px-4 py-3 font-semibold text-white hover:bg-black">
                         <RefreshCw className={`h-4 w-4 ${searchLoading ? 'animate-spin' : ''}`} />
                         Search
                       </button>
-                    </div>
+                    </form>
                     {searchError && (
                       <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                         <div className="flex items-start gap-2">
@@ -478,16 +502,35 @@ const CreateEvent = () => {
                   </div>
 
                   <div className="space-y-3">
-                    {events.map((event) => (
-                      <button key={event.eventId} onClick={() => setSelectedEvent(event)} className={`w-full rounded-xl border p-4 text-left transition ${selectedEvent?.eventId === event.eventId ? 'border-blue-500 bg-blue-50' : 'border-gray-200 bg-white hover:border-gray-300'}`}>
-                        <div className="flex items-center justify-between gap-3">
-                          <strong className="text-gray-900">{event.eventName || event.archievedEventName || 'Untitled event'}</strong>
-                          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${eventStatus(event) === 'upcoming' ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-700'}`}>{eventStatus(event)}</span>
-                        </div>
-                        <p className="mt-1 text-sm text-gray-500">{event.eventId}</p>
-                      </button>
-                    ))}
-                    {!events.length && !searchLoading && <p className="rounded-xl border border-dashed border-gray-300 p-5 text-center text-sm text-gray-500">Search by event ID or status to load events.</p>}
+                    {events.map((event) => {
+                      const speakerSummary = event.archievedEventSpeakerName || event.eventSpeakerOverview;
+                      return (
+                        <button key={event.eventId} onClick={() => setSelectedEvent(event)} className={`w-full rounded-xl border p-4 text-left transition ${selectedEvent?.eventId === event.eventId ? 'border-blue-500 bg-blue-50' : 'border-gray-200 bg-white hover:border-gray-300'}`}>
+                          <div className="flex items-center justify-between gap-3">
+                            <strong className="text-gray-900">{event.eventName || event.archievedEventName || 'Untitled event'}</strong>
+                            <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${eventStatus(event) === 'upcoming' ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-700'}`}>{eventStatus(event)}</span>
+                          </div>
+                          {speakerSummary && (
+                            <p className="mt-1 line-clamp-1 text-xs text-gray-600">{speakerSummary}</p>
+                          )}
+                          <p className="mt-1 text-xs text-gray-400">{event.eventId}</p>
+                        </button>
+                      );
+                    })}
+                    {!events.length && !searchLoading && !searchError && (
+                      <div className="rounded-xl border border-dashed border-gray-300 p-5 text-center text-sm text-gray-500">
+                        <p className="font-medium text-gray-700">No events found</p>
+                        {(filters.query.trim() || filters.status !== 'all') && (
+                          <button
+                            type="button"
+                            onClick={() => setFilters({ query: '', status: 'all' })}
+                            className="mt-2 text-xs font-semibold text-blue-600 underline hover:text-blue-700"
+                          >
+                            Show all events
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </aside>
 
