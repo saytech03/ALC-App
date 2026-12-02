@@ -25,6 +25,13 @@ import Time12HourInput from '../components/Time12HourInput';
 import { useAuth } from '../store/AuthContext';
 import authService from '../store/authService';
 import {
+  EVENT_TYPES,
+  findCanonicalEventType,
+  getLegacyEventTypeNote,
+  isValidEventType,
+  normalizeEventTypeForDropdown,
+} from '../constants/eventTypes';
+import {
   formatServerDateTimeIst12Hour,
   formatTime12Hour,
   isEndTimeAfterStartTime,
@@ -93,10 +100,22 @@ const Field = ({ label, children }) => (
   </label>
 );
 
-const UpcomingFields = ({ form, setFormValue, setImageValue, preview, setPreview, createMode = false }) => (
+const UpcomingFields = ({ form, setFormValue, setImageValue, preview, setPreview, createMode = false, legacyTypeNote = '' }) => (
   <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
     <Field label="Type of Event *">
-      <input className={inputClass} value={form.typeOfEvent} onChange={(e) => setFormValue('typeOfEvent', e.target.value)} placeholder="Workshop" required={createMode} />
+      <select className={inputClass} value={form.typeOfEvent} onChange={(e) => setFormValue('typeOfEvent', e.target.value)} required={createMode}>
+        <option value="">Select type of event</option>
+        {EVENT_TYPES.map((typeOption) => (
+          <option key={typeOption} value={typeOption}>
+            {typeOption}
+          </option>
+        ))}
+      </select>
+      {legacyTypeNote && (
+        <span className="mt-1 block text-xs text-amber-700">
+          Legacy stored value: &ldquo;{legacyTypeNote}&rdquo; (mapped to &ldquo;Others&rdquo; for editing)
+        </span>
+      )}
     </Field>
     <Field label="Event Name *">
       <input className={inputClass} value={form.eventName} onChange={(e) => setFormValue('eventName', e.target.value)} placeholder="Art & Law Summit" required={createMode} />
@@ -172,7 +191,7 @@ const CreateEvent = () => {
   const [createPreview, setCreatePreview] = useState('');
   const [createdEvent, setCreatedEvent] = useState(null);
 
-  const [filters, setFilters] = useState({ query: '', status: 'all' });
+  const [filters, setFilters] = useState({ query: '', status: 'all', typeOfEvent: 'all' });
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [searchAuthError, setSearchAuthError] = useState(false);
@@ -250,6 +269,7 @@ const CreateEvent = () => {
       const response = await authService.searchEvents({
         query: filters.query,
         status: filters.status,
+        typeOfEvent: filters.typeOfEvent,
       });
       const loadedEvents = response.data || [];
       setEvents(loadedEvents);
@@ -272,14 +292,14 @@ const CreateEvent = () => {
     }, 350);
 
     return () => clearTimeout(searchTimer);
-  }, [activeTab, filters.query, filters.status, searchEvents]);
+  }, [activeTab, filters.query, filters.status, filters.typeOfEvent, searchEvents]);
 
   useEffect(() => {
     if (!selectedEvent) return;
 
     setUpcomingForm({
       image: null,
-      typeOfEvent: selectedEvent.typeOfEvent || '',
+      typeOfEvent: normalizeEventTypeForDropdown(selectedEvent.typeOfEvent),
       eventName: selectedEvent.eventName || '',
       hostedBy: 'true',
       eventType: String(selectedEvent.eventType ?? true),
@@ -320,6 +340,10 @@ const CreateEvent = () => {
 
   const handleCreate = async (event) => {
     event.preventDefault();
+    if (!isValidEventType(createForm.typeOfEvent)) {
+      toast.error('Please select a valid Type of Event.');
+      return;
+    }
     if (!createForm.eventStartTime || !createForm.eventEndTime) {
       toast.error('Please select both start time and end time.');
       return;
@@ -345,6 +369,10 @@ const CreateEvent = () => {
 
   const handleUpdateUpcoming = async (event) => {
     event.preventDefault();
+    if (upcomingForm.typeOfEvent && !isValidEventType(upcomingForm.typeOfEvent)) {
+      toast.error('Please select a valid Type of Event.');
+      return;
+    }
     if (upcomingForm.eventStartTime && upcomingForm.eventEndTime && !isEndTimeAfterStartTime(upcomingForm.eventStartTime, upcomingForm.eventEndTime)) {
       toast.error('End time must be after start time.');
       return;
@@ -542,6 +570,19 @@ const CreateEvent = () => {
                         <option value="upcoming">Upcoming</option>
                         <option value="archived">Archived</option>
                       </select>
+                      <select
+                        aria-label="Filter by type of event"
+                        className={inputClass}
+                        value={filters.typeOfEvent}
+                        onChange={(e) => setFilters((current) => ({ ...current, typeOfEvent: e.target.value }))}
+                      >
+                        <option value="all">All Event Types</option>
+                        {EVENT_TYPES.map((typeOption) => (
+                          <option key={typeOption} value={typeOption}>
+                            {typeOption}
+                          </option>
+                        ))}
+                      </select>
                       <button type="submit" className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gray-900 px-4 py-3 font-semibold text-white hover:bg-black">
                         <RefreshCw className={`h-4 w-4 ${searchLoading ? 'animate-spin' : ''}`} />
                         Search
@@ -596,10 +637,10 @@ const CreateEvent = () => {
                     {!events.length && !searchLoading && !searchError && (
                       <div className="rounded-xl border border-dashed border-gray-300 p-5 text-center text-sm text-gray-500">
                         <p className="font-medium text-gray-700">No events found</p>
-                        {(filters.query.trim() || filters.status !== 'all') && (
+                        {(filters.query.trim() || filters.status !== 'all' || filters.typeOfEvent !== 'all') && (
                           <button
                             type="button"
-                            onClick={() => setFilters({ query: '', status: 'all' })}
+                            onClick={() => setFilters({ query: '', status: 'all', typeOfEvent: 'all' })}
                             className="mt-2 text-xs font-semibold text-blue-600 underline hover:text-blue-700"
                           >
                             Show all events
@@ -647,7 +688,14 @@ const CreateEvent = () => {
                         <>
                           <form onSubmit={handleUpdateUpcoming} className="space-y-5 rounded-xl border border-gray-200 bg-white p-5">
                             <h3 className="flex items-center gap-2 text-lg font-semibold text-gray-900"><Edit className="h-5 w-5" /> Edit Upcoming Fields</h3>
-                            <UpcomingFields form={upcomingForm} setFormValue={bindForm(setUpcomingForm)} setImageValue={bindImage(setUpcomingForm)} preview={upcomingPreview} setPreview={setUpcomingPreview} />
+                            <UpcomingFields
+                              form={upcomingForm}
+                              setFormValue={bindForm(setUpcomingForm)}
+                              setImageValue={bindImage(setUpcomingForm)}
+                              preview={upcomingPreview}
+                              setPreview={setUpcomingPreview}
+                              legacyTypeNote={getLegacyEventTypeNote(selectedEvent.typeOfEvent)}
+                            />
                             <button disabled={loading} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
                               <Save className="h-4 w-4" /> Save Upcoming Changes
                             </button>
