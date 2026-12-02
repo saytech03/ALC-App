@@ -3,6 +3,25 @@ import { Repeat, ArrowRight, Calendar, User, Clock, Heart, MessageCircle, Trendi
 import AltNavbar from '../components/AltNavbar';
 import { useAuth } from '../store/AuthContext';
 
+const renderReferenceText = (text) => {
+  const parts = String(text).split(/(https?:\/\/[^\s]+)/gi);
+  return parts.map((part, index) =>
+    /^https?:\/\//i.test(part) ? (
+      <a
+        key={index}
+        href={part}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="break-all text-[#c94d16] hover:underline"
+      >
+        {part}
+      </a>
+    ) : (
+      <span key={index}>{part}</span>
+    )
+  );
+};
+
 const Blogspot = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -31,11 +50,15 @@ const Blogspot = () => {
             likes: 1,
             popularity: 90,
             featured: idx === 0,
-            realUrl: b.sections && b.sections[0]?.references?.[0] ? b.sections[0].references[0] : null,
+            realUrl: (Array.isArray(b.references) && b.references[0])
+              || (typeof b.references === 'string' && b.references.trim().match(/https?:\/\/[^\s]+/)?.[0])
+              || (b.sections && b.sections[0]?.references?.[0])
+              || null,
             image: b.sections && b.sections[0]?.images?.[0] ? b.sections[0].images[0] : "./birlawabs.png",
             subheadings: Array.isArray(b.sections) && b.sections.length > 0
               ? b.sections.map(s => s?.heading || s?.subHeading || 'Overview').filter(Boolean)
               : ["Overview"],
+            references: b.references,
             sections: b.sections
           }));
           setApiBlogs(formatted);
@@ -716,23 +739,32 @@ const Blogspot = () => {
                         ))}
                       </div>
                     )}
-                    {sec.references && sec.references.length > 0 && (
-                      <div className="space-y-1 rounded-xl bg-[#f8f6f1] p-4 text-xs">
-                        <span className="font-bold text-stone-700">References / Links:</span>
-                        {sec.references.map((ref, rIdx) => (
-                          <div key={rIdx}>
-                            <a href={ref} target="_blank" rel="noopener noreferrer" className="break-all text-[#c94d16] hover:underline">
-                              {ref}
-                            </a>
-                          </div>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 ))
               ) : (
                 <p className="leading-relaxed">{selectedArticle.introduction}</p>
               )}
+
+              {(() => {
+                const references = Array.isArray(selectedArticle.references)
+                  ? selectedArticle.references
+                  : typeof selectedArticle.references === 'string'
+                    ? selectedArticle.references.split(/\r?\n/).filter(Boolean)
+                    : Array.isArray(selectedArticle.sections)
+                      ? selectedArticle.sections.flatMap((section) => Array.isArray(section.references) ? section.references : [])
+                      : [];
+
+                return references.length > 0 ? (
+                  <div className="space-y-2 border-t border-stone-200 pt-4">
+                    <h3 className="font-serif text-xl font-semibold text-[#211d1a]">REFERENCES</h3>
+                    {references.map((reference, index) => (
+                      <p key={index} className="break-words whitespace-pre-line text-sm">
+                        {renderReferenceText(reference)}
+                      </p>
+                    ))}
+                  </div>
+                ) : null;
+              })()}
             </div>
             
             <div className="mt-8 flex justify-end border-t border-stone-200 pt-4">
