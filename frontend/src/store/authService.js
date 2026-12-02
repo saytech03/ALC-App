@@ -19,10 +19,19 @@ class AuthService {
 
     try {
       const response = await fetch(url, config);
-      const responseData = await response.json();
+      const responseText = await response.text();
+      let responseData = {};
+      try {
+        responseData = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        responseData = { message: responseText };
+      }
       
       if (!response.ok) {
-        throw new Error(responseData.message || `HTTP error! status: ${response.status}`);
+        const error = new Error(responseData.message || responseData.detail || `HTTP error! status: ${response.status}`);
+        error.status = response.status;
+        error.data = responseData;
+        throw error;
       }
 
       return responseData;
@@ -35,44 +44,100 @@ class AuthService {
     }
   }
 
-  // NEW: Admin Login API
-  async adminLogin(credentials) {
-  const response = await this.request(API_CONFIG.ENDPOINTS.AUTH.ADMIN_LOGIN, {
-    method: 'POST',
-    body: JSON.stringify(credentials),
-  });
-  
-  if (response.token) {
-    // Create admin user object similar to regular login structure
-    const adminUser = {
-      username: credentials.username,
-      token: response.token,
-      isAdmin: true,
-      // Add any other admin-specific properties from response if available
-      ...(response.user || {}) // Include any user data from response
-    };
-    
-    // Store admin data similar to regular login
-    localStorage.setItem('adminUser', JSON.stringify(adminUser));
-    localStorage.setItem('adminToken', response.token);
-    
-    // Also store in a consistent format with regular user for compatibility
-    if (response.user) {
-      localStorage.setItem('admin_data', JSON.stringify(response.user));
+  // Google Sign-In for Admin (ID token verified server-side)
+  async getAdminAuthConfig() {
+    return await this.request(API_CONFIG.ENDPOINTS.AUTH.ADMIN_AUTH_CONFIG, {
+      method: 'GET',
+    });
+  }
+
+  async adminGoogleLogin(idToken) {
+    const response = await this.request(API_CONFIG.ENDPOINTS.AUTH.ADMIN_GOOGLE_LOGIN, {
+      method: 'POST',
+      body: JSON.stringify({ idToken }),
+    });
+
+    if (response.token) {
+      const adminUser = {
+        username: response.username || response.email,
+        email: response.email || response.username,
+        name: response.name || response.email || response.username,
+        picture: response.picture || null,
+        token: response.token,
+        expiresAt: response.expiresAt || null,
+        authMethod: 'google',
+        isAdmin: true,
+      };
+
+      localStorage.setItem('adminUser', JSON.stringify(adminUser));
+      localStorage.setItem('adminToken', response.token);
+
+      return {
+        success: true,
+        token: response.token,
+        user: adminUser,
+      };
     }
-    
+
     return {
-      success: true,
-      token: response.token,
-      user: adminUser // Return user object similar to regular login
+      success: false,
+      message: response.message || 'Google admin sign-in failed',
     };
   }
-  
-  return {
-    success: false,
-    message: response.message || 'Admin login failed'
-  };
-}
+
+  async verifyAdminSession(adminToken) {
+    const token = adminToken || this.getAdminToken();
+    if (!token || this.isTokenExpired(token)) {
+      throw new Error('Admin session expired');
+    }
+
+    return await this.request(API_CONFIG.ENDPOINTS.AUTH.ADMIN_ME, {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+      },
+    });
+  }
+
+  // Legacy Admin Login API (kept behind feature flag for rollback safety)
+  async adminLogin(credentials) {
+    const response = await this.request(API_CONFIG.ENDPOINTS.AUTH.ADMIN_LOGIN, {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    });
+
+    if (response.token) {
+      const adminUser = {
+        username: response.username || credentials.username,
+        email: response.email || response.username || credentials.username,
+        name: response.name || response.username || credentials.username,
+        picture: response.picture || null,
+        token: response.token,
+        expiresAt: response.expiresAt || null,
+        authMethod: 'legacy',
+        isAdmin: true,
+        ...(response.user || {}),
+      };
+
+      localStorage.setItem('adminUser', JSON.stringify(adminUser));
+      localStorage.setItem('adminToken', response.token);
+
+      if (response.user) {
+        localStorage.setItem('admin_data', JSON.stringify(response.user));
+      }
+
+      return {
+        success: true,
+        token: response.token,
+        user: adminUser,
+      };
+    }
+
+    return {
+      success: false,
+      message: response.message || 'Admin login failed',
+    };
+  }
 
   // Helper to build FormData from blog object
   buildBlogFormData(blogData) {
@@ -211,8 +276,11 @@ class AuthService {
 
   getRequiredAdminToken(adminToken) {
     const token = adminToken || this.getAdminToken();
-    if (!token) {
-      throw new Error('Admin authentication required. Please login again.');
+    if (!token || this.isTokenExpired(token)) {
+      const error = new Error('Your admin session has expired. Please sign in again.');
+      error.status = 401;
+      error.code = 'SESSION_EXPIRED';
+      throw error;
     }
     return token;
   }
@@ -223,11 +291,23 @@ class AuthService {
     try {
       responseData = responseText ? JSON.parse(responseText) : {};
     } catch {
-      responseData = { message: responseText };
+      responseData = {};
     }
 
     if (!response.ok) {
-      const error = new Error(responseData.message || responseData.detail || `Request failed with status ${response.status}`);
+      let message = responseData.message || responseData.detail;
+      if (!message) {
+        if (response.status === 401) {
+          message = 'Your admin session has expired. Please sign in again.';
+        } else if (response.status === 403) {
+          message = 'You do not have permission to access admin event tools. Please sign in with an authorized admin account.';
+        } else if (response.status === 413) {
+          message = 'Maximum upload size exceeded. Please use a smaller image.';
+        } else {
+          message = 'Unable to complete the event request. Please try again.';
+        }
+      }
+      const error = new Error(message);
       error.status = response.status;
       error.data = responseData;
       throw error;
@@ -306,14 +386,19 @@ class AuthService {
   }
 
   async searchEvents(filters = {}, adminToken) {
-    const token = adminToken || this.getAdminToken();
+    const token = this.getRequiredAdminToken(adminToken);
     const params = new URLSearchParams();
-    if (filters.eventId) params.set('event_id', filters.eventId);
+    const rawQuery = typeof filters.query === 'string' ? filters.query : filters.eventId;
+    const normalizedQuery = rawQuery ? rawQuery.trim().replace(/\s+/g, ' ') : '';
+    if (normalizedQuery) params.set('q', normalizedQuery);
     if (filters.status && filters.status !== 'all') params.set('status', filters.status);
+    if (filters.typeOfEvent && filters.typeOfEvent !== 'all') params.set('type_of_event', filters.typeOfEvent);
 
     const query = params.toString() ? `?${params.toString()}` : '';
-    const headers = { 'Accept': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const headers = {
+      'Accept': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    };
 
     const response = await fetch(`${this.baseURL}${API_CONFIG.ENDPOINTS.EVENT.SEARCH}${query}`, {
       method: 'GET',
@@ -324,9 +409,11 @@ class AuthService {
   }
 
   async getEventParticipants(eventId, adminToken) {
-    const token = adminToken || this.getAdminToken();
-    const headers = { 'Accept': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const token = this.getRequiredAdminToken(adminToken);
+    const headers = {
+      'Accept': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    };
 
     const response = await fetch(`${this.baseURL}${API_CONFIG.ENDPOINTS.EVENT.PARTICIPANTS}?event_id=${encodeURIComponent(eventId)}`, {
       method: 'GET',
@@ -351,14 +438,17 @@ class AuthService {
   }
 
   async updateEventRegistrationWindow(eventId, windowData, adminToken) {
-    const token = adminToken || this.getAdminToken();
+    const token = this.getRequiredAdminToken(adminToken);
     const normalizedWindowData = {
       registration_open_from: this.convertIstInputToServerDateTime(windowData.registration_open_from),
       registration_open_until: this.convertIstInputToServerDateTime(windowData.registration_open_until),
     };
 
-    const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    };
 
     const response = await fetch(`${this.baseURL}${API_CONFIG.ENDPOINTS.EVENT.REGISTRATION_WINDOW}?event_id=${encodeURIComponent(eventId)}`, {
       method: 'PUT',
@@ -370,9 +460,12 @@ class AuthService {
   }
 
   async notifyEventParticipants(eventId, notificationData, adminToken) {
-    const token = adminToken || this.getAdminToken();
-    const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const token = this.getRequiredAdminToken(adminToken);
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    };
 
     const response = await fetch(`${this.baseURL}${API_CONFIG.ENDPOINTS.EVENT.NOTIFY_PARTICIPANTS}?event_id=${encodeURIComponent(eventId)}`, {
       method: 'POST',
@@ -384,9 +477,11 @@ class AuthService {
   }
 
   async deleteEvent(eventId, adminToken) {
-    const token = adminToken || this.getAdminToken();
-    const headers = { 'Accept': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const token = this.getRequiredAdminToken(adminToken);
+    const headers = {
+      'Accept': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    };
 
     const response = await fetch(`${this.baseURL}${API_CONFIG.ENDPOINTS.EVENT.DELETE}?event_id=${encodeURIComponent(eventId)}`, {
       method: 'DELETE',
@@ -749,6 +844,30 @@ async submitContactForm(contactData) {
     return localStorage.getItem('adminToken');
   }
 
+  getAdminUser() {
+    try {
+      const raw = localStorage.getItem('adminUser');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  isTokenExpired(token) {
+    if (!token || typeof token !== 'string') return true;
+    const parts = token.split('.');
+    if (parts.length !== 3) return true;
+    try {
+      const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+      const payload = JSON.parse(atob(padded));
+      if (!payload.exp) return false;
+      return Date.now() >= payload.exp * 1000;
+    } catch {
+      return true;
+    }
+  }
+
   logout() {
     localStorage.removeItem('auth_token');
     localStorage.removeItem('user_data');
@@ -758,7 +877,23 @@ async submitContactForm(contactData) {
   }
 
   adminLogout() {
+    const token = this.getAdminToken();
     localStorage.removeItem('adminToken');
+    localStorage.removeItem('adminUser');
+    localStorage.removeItem('admin_data');
+    if (typeof window !== 'undefined' && window.google?.accounts?.id) {
+      try {
+        window.google.accounts.id.disableAutoSelect();
+      } catch {
+        // Ignore GIS cleanup errors
+      }
+    }
+    if (token && !this.isTokenExpired(token)) {
+      fetch(`${this.baseURL}${API_CONFIG.ENDPOINTS.AUTH.ADMIN_LOGOUT}`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+      }).catch(() => {});
+    }
   }
 }
 

@@ -17,7 +17,7 @@ const UserAvatarDropdown = ({ size = 27 }) => {
   const dropdownRef = useRef(null);
   const fileInputRef = useRef(null);
   
-  const { user: authUser, logout, updateProfile } = useAuth();
+  const { user: authUser, adminUser, logout, adminLogout, updateProfile } = useAuth();
   const navigate = useNavigate();
 
   const avatarImages = [
@@ -33,8 +33,17 @@ const UserAvatarDropdown = ({ size = 27 }) => {
   useEffect(() => {
     let updatedUserData = null;
     
-    // Priority 1: Use auth context if available
-    if (authUser) {
+    // Priority 1: Use adminUser if signed into admin portal
+    if (adminUser) {
+      updatedUserData = {
+        email: adminUser.email || adminUser.username,
+        id: adminUser.username,
+        name: adminUser.name || adminUser.email || adminUser.username,
+        alc_patronid: 'ADMIN',
+        profileImageUrl: adminUser.picture || null,
+        work: 'Administrator'
+      };
+    } else if (authUser) {
       updatedUserData = {
         email: authUser.email,
         id: authUser.id,
@@ -44,10 +53,21 @@ const UserAvatarDropdown = ({ size = 27 }) => {
         work: authUser.occupation
       };
     } else {
-      // Priority 2: Fallback to localStorage
+      // Priority 2: Fallback to localStorage (adminUser first, then currentUser)
       try {
+        const storedAdmin = localStorage.getItem('adminUser');
         const storedUser = localStorage.getItem('currentUser');
-        if (storedUser) {
+        if (storedAdmin) {
+          const parsedAdmin = JSON.parse(storedAdmin);
+          updatedUserData = {
+            email: parsedAdmin.email || parsedAdmin.username,
+            id: parsedAdmin.username,
+            name: parsedAdmin.name || parsedAdmin.email || parsedAdmin.username,
+            alc_patronid: 'ADMIN',
+            profileImageUrl: parsedAdmin.picture || null,
+            work: 'Administrator'
+          };
+        } else if (storedUser) {
           const user = JSON.parse(storedUser);
           updatedUserData = {
             email: user.email,
@@ -70,7 +90,7 @@ const UserAvatarDropdown = ({ size = 27 }) => {
         setRandomAvatar(null);
         localStorage.removeItem('userAvatar');
     }
-  }, [authUser]);
+  }, [authUser, adminUser]);
 
   // Set random avatar if no profile image exists
   useEffect(() => {
@@ -231,6 +251,7 @@ const UserAvatarDropdown = ({ size = 27 }) => {
 
   const handleLogout = async () => {
     try {
+      adminLogout();
       await logout();
       localStorage.removeItem('userAvatar');
       localStorage.removeItem('currentUser');
@@ -381,7 +402,13 @@ const UserAvatarDropdown = ({ size = 27 }) => {
       />
       
       {isDropdownOpen && (
-        <div className="absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg py-1 z-50">
+        <div className="absolute right-0 mt-2 w-56 bg-white rounded-md shadow-lg py-1 z-50">
+          {userData?.email && (
+            <div className="px-4 py-2 border-b border-gray-100">
+              <p className="text-xs font-semibold text-gray-900 truncate">{userData.name}</p>
+              <p className="text-xs text-gray-500 truncate">{userData.email}</p>
+            </div>
+          )}
           <button  
             className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center gap-2"
             onClick={handleLogout}

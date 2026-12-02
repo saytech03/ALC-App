@@ -4,13 +4,15 @@ import { ArrowRight, Calendar, Clock, MapPin, RefreshCw, Sparkles, User } from '
 import Navbar from '../components/Navbar';
 import AltNavbar from '../components/AltNavbar';
 import authService from '../store/authService';
+import { EVENT_TYPES, matchesEventTypeFilter } from '../constants/eventTypes';
+import { formatTime12Hour } from '../utils/timeFormat';
 
 const formatDate = (value) => {
   if (!value) return 'Date to be announced';
   return new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
 };
 
-const formatTime = (value) => (value ? String(value).slice(0, 5) : '');
+const formatTime = (value) => formatTime12Hour(value ? String(value) : '');
 
 const getStatus = (event) => event?.statusLabel?.replace('archieved', 'archived') || (event?.status ? 'upcoming' : 'archived');
 
@@ -52,7 +54,7 @@ const getDisplayEvent = (event) => ({
   speakerDesignation: event.archievedEventSpeakerDesignation || '',
   date: event.archievedEventDate || event.eventDate,
   image: event.image || event.image1 || './event1_thumbn.jpg',
-  category: event.typeOfEvent || 'Art Law Communion',
+  category: event.typeOfEvent?.trim() || 'Art Law Communion',
   description: event.eventOverview || Object.values(event.archeivedEventDetails || {})[0] || event.eventSpeakerOverview || 'Event details will be updated soon.',
   venue: event.eventType === false ? 'Offline' : 'Online',
   startTime: formatTime(event.eventStartTime),
@@ -107,7 +109,7 @@ const EventCard = ({ event, activeStatus }) => {
           <img 
             src={display.image || 'https://picsum.photos/800/600'} 
             alt={display.title} 
-            className="h-56 w-full object-cover md:h-full"
+            className="aspect-video w-full object-cover md:aspect-auto md:h-full"
             onError={(e) => {
               e.target.onerror = null;
               e.target.src = 'https://picsum.photos/800/600';
@@ -168,6 +170,7 @@ const EventCard = ({ event, activeStatus }) => {
 
 const EventsPage = () => {
   const [activeStatus, setActiveStatus] = useState('upcoming');
+  const [selectedType, setSelectedType] = useState('all');
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -193,6 +196,11 @@ const EventsPage = () => {
     loadEvents();
   }, [activeStatus]);
 
+  const filteredEvents = useMemo(
+    () => events.filter((event) => matchesEventTypeFilter(event.typeOfEvent, selectedType)),
+    [events, selectedType]
+  );
+
   const title = useMemo(() => activeStatus === 'upcoming' ? 'UPCOMING EVENTS' : 'ARCHIVED EVENTS', [activeStatus]);
 
   return (
@@ -203,11 +211,24 @@ const EventsPage = () => {
       <div className="relative z-10 min-h-screen pt-28">
         <div className="container mx-auto px-4 pb-16">
           <div className="mx-auto max-w-5xl p-4">
-            <div className="mb-10 flex justify-center">
+            <div className="mb-10 flex flex-wrap items-center justify-center gap-4">
               <div className="inline-flex rounded-full border border-white/15 bg-black/40 p-1 backdrop-blur">
                 <button onClick={() => setActiveStatus('upcoming')} className={`rounded-full px-5 py-2 text-sm font-semibold transition ${activeStatus === 'upcoming' ? 'bg-amber-500 text-white' : 'text-gray-300 hover:text-white'}`}>Upcoming</button>
                 <button onClick={() => setActiveStatus('archived')} className={`rounded-full px-5 py-2 text-sm font-semibold transition ${activeStatus === 'archived' ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'}`}>Archived</button>
               </div>
+              <select
+                aria-label="Filter events by type"
+                value={selectedType}
+                onChange={(e) => setSelectedType(e.target.value)}
+                className="rounded-full border border-white/15 bg-black/40 px-4 py-2 text-sm font-medium text-white backdrop-blur outline-none focus:border-amber-400"
+              >
+                <option value="all" className="bg-gray-900 text-white">All Event Types</option>
+                {EVENT_TYPES.map((typeOption) => (
+                  <option key={typeOption} value={typeOption} className="bg-gray-900 text-white">
+                    {typeOption}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="mb-10 flex items-center justify-center gap-4">
@@ -218,10 +239,10 @@ const EventsPage = () => {
 
             {loading && <div className="flex items-center justify-center gap-2 rounded-xl bg-black/40 p-8 text-white"><RefreshCw className="h-5 w-5 animate-spin" /> Loading events...</div>}
             {error && <div className="rounded-xl border border-red-400/30 bg-red-900/40 p-5 text-red-100">{error}</div>}
-            {!loading && !error && !events.length && <div className="rounded-xl border border-white/10 bg-black/40 p-8 text-center text-gray-200">No {activeStatus} events available right now.</div>}
+            {!loading && !error && !filteredEvents.length && <div className="rounded-xl border border-white/10 bg-black/40 p-8 text-center text-gray-200">No {activeStatus} events available right now.</div>}
 
             <div className="space-y-8">
-              {events.map((event) => (
+              {filteredEvents.map((event) => (
                 <EventCard key={event.eventId || event.id} event={event} activeStatus={activeStatus} />
               ))}
             </div>

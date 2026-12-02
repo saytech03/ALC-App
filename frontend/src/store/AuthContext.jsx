@@ -9,6 +9,7 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
   const [isRegistrationPending, setIsRegistrationPending] = useState(false);
   const [adminToken, setAdminToken] = useState(null);
+  const [adminUser, setAdminUser] = useState(null);
 
   useEffect(() => {
     checkAuthStatus();
@@ -19,9 +20,15 @@ export const AuthProvider = ({ children }) => {
     try {
       const currentUser = JSON.parse(localStorage.getItem('currentUser'));
       const storedAdminToken = localStorage.getItem('adminToken');
-      
-      if (storedAdminToken) {
+      const storedAdminUser = authService.getAdminUser();
+
+      if (storedAdminToken && !authService.isTokenExpired(storedAdminToken) && storedAdminUser) {
         setAdminToken(storedAdminToken);
+        setAdminUser(storedAdminUser);
+      } else if (storedAdminToken || storedAdminUser) {
+        authService.adminLogout();
+        setAdminToken(null);
+        setAdminUser(null);
       }
       
       if (currentUser?.token && currentUser?.email) {
@@ -153,28 +160,33 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // NEW: Admin login
-  const adminLogin = async (credentials) => {
-  try {
-    const response = await authService.adminLogin(credentials);
+  const adminGoogleLogin = async (idToken) => {
+    const response = await authService.adminGoogleLogin(idToken);
     if (response.success) {
-      // Create admin user object similar to regular login flow
-      const adminUser = {
-        username: credentials.username,
-        token: response.token,
-        isAdmin: true,
-        ...response.user // Include any user data from response
-      };
-      
-      // Set admin user similar to regular login flow
-      setUser(adminUser);
+      setAdminUser(response.user);
       setAdminToken(response.token);
     }
     return response;
-  } catch (error) {
-    throw error;
-  }
-};
+  };
+
+  const getAdminAuthConfig = async () => {
+    return await authService.getAdminAuthConfig();
+  };
+
+  const verifyAdminSession = async () => {
+    const token = getEffectiveAdminToken();
+    return await authService.verifyAdminSession(token);
+  };
+
+  // Legacy Admin login (behind feature flag for rollback safety)
+  const adminLogin = async (credentials) => {
+    const response = await authService.adminLogin(credentials);
+    if (response.success) {
+      setAdminUser(response.user);
+      setAdminToken(response.token);
+    }
+    return response;
+  };
 
   // NEW: Create blog
   const getEffectiveAdminToken = () => {
@@ -327,6 +339,7 @@ const sendContactForm = async (contactData) => {
   const adminLogout = () => {
     authService.adminLogout();
     setAdminToken(null);
+    setAdminUser(null);
   };
 
   const value = {
@@ -334,13 +347,17 @@ const sendContactForm = async (contactData) => {
     loading,
     isRegistrationPending,
     adminToken, // NEW: Added adminToken to context value
+    adminUser,
     isAuthenticated: !!user,
-    isAdminAuthenticated: !!adminToken, // NEW: Added admin authentication check
+    isAdminAuthenticated: !!adminToken && !authService.isTokenExpired(adminToken),
     register,
     verifyOTP,
     login,
     loginWithPatron,
-    adminLogin, // NEW: Added admin login
+    adminLogin, // Legacy admin login (feature-flagged)
+    adminGoogleLogin,
+    getAdminAuthConfig,
+    verifyAdminSession,
     createBlog, // NEW: Added create blog
     getAllBlogs, // NEW: Added get all blogs
     getBlogById, // NEW: Added get blog by ID
