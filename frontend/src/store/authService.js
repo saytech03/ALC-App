@@ -392,6 +392,7 @@ class AuthService {
     const normalizedQuery = rawQuery ? rawQuery.trim().replace(/\s+/g, ' ') : '';
     if (normalizedQuery) params.set('q', normalizedQuery);
     if (filters.status && filters.status !== 'all') params.set('status', filters.status);
+    if (filters.typeOfEvent && filters.typeOfEvent !== 'all') params.set('type_of_event', filters.typeOfEvent);
 
     const query = params.toString() ? `?${params.toString()}` : '';
     const headers = {
