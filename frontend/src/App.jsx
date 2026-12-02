@@ -17,7 +17,8 @@ import ContactPage_ from "./pages/ContactPage_";
 import Footer from "./components/Footer";
 import AboutPage from "./pages/AboutPage";
 import AboutPage_ from "./pages/AboutPage_";
-import { AuthProvider } from "./store/AuthContext";
+import { AuthProvider, useAuth } from "./store/AuthContext";
+import authService from "./store/authService";
 import OtpVerify from "./pages/OtpVerify";
 import CreateBlog from "./admin/CreateBlog";
 import useDocumentTitle from './hooks/useDocumentTitle';
@@ -93,9 +94,40 @@ const RequireAuth = ({ children }) => {
 
 // Admin auth protection component
 const RequireAdminAuth = ({ children }) => {
-  const user1 = localStorage.getItem('adminUser');
-  if (!user1) {
+  const { adminLogout, verifyAdminSession } = useAuth();
+  const navigate = useNavigate();
+  const storedUser = localStorage.getItem('adminUser');
+  const storedToken = localStorage.getItem('adminToken');
+
+  useEffect(() => {
+    if (!storedUser || !storedToken) return;
+    if (authService.isTokenExpired(storedToken)) {
+      adminLogout();
+      toast.error('Admin session expired. Please sign in again.');
+      navigate('/admin-75321?reason=expired', { replace: true });
+      return;
+    }
+
+    let cancelled = false;
+    verifyAdminSession().catch((err) => {
+      if (cancelled) return;
+      if (err?.status === 401 || err?.status === 403 || err?.message?.includes('expired')) {
+        adminLogout();
+        toast.error(err?.message || 'Admin session expired. Please sign in again.');
+        navigate('/admin-75321?reason=expired', { replace: true });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [storedUser, storedToken, adminLogout, verifyAdminSession, navigate]);
+
+  if (!storedUser || !storedToken) {
     return <Navigate to="/admin-75321" replace />;
+  }
+  if (authService.isTokenExpired(storedToken)) {
+    authService.adminLogout();
+    return <Navigate to="/admin-75321?reason=expired" replace />;
   }
   return children;
 };
