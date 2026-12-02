@@ -12,7 +12,11 @@ const API_CONFIG = {
       LOGOUT: '/api/auth/logout',
       FORGOT_PASSWORD: '/api/auth/request-password-reset',
       PASSWORD_UPDATE: '/api/auth/reset-password',
-      ADMIN_LOGIN: '/api/admin/login'
+      ADMIN_LOGIN: '/api/admin/login',
+      ADMIN_GOOGLE_LOGIN: '/api/admin/google-login',
+      ADMIN_AUTH_CONFIG: '/api/admin/auth-config',
+      ADMIN_ME: '/api/admin/me',
+      ADMIN_LOGOUT: '/api/admin/logout'
     },
     USER: {
       GET_USER: '/api/users',
