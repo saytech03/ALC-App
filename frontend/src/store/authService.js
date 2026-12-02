@@ -83,6 +83,16 @@ class AuthService {
     const formData = new FormData();
     formData.append('title', blogData.title || '');
     formData.append('author', blogData.author || '');
+
+    if (Array.isArray(blogData.references)) {
+      blogData.references.forEach((reference, index) => {
+        if (reference && reference.trim()) {
+          formData.append(`references[${index}]`, reference.trim());
+        }
+      });
+    } else if (typeof blogData.references === 'string' && blogData.references.trim()) {
+      formData.append('references', blogData.references.trim());
+    }
     
     if (Array.isArray(blogData.sections)) {
       blogData.sections.forEach((section, index) => {
@@ -102,13 +112,6 @@ class AuthService {
           });
         }
         
-        if (Array.isArray(section.references)) {
-          section.references.forEach((reference, refIndex) => {
-            if (reference && reference.trim()) {
-              formData.append(`sections[${index}].references[${refIndex}]`, reference.trim());
-            }
-          });
-        }
       });
     }
     return formData;

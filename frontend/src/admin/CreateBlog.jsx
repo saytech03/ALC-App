@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Minus, Upload, X, Link as LinkIcon, Save, Edit3, Trash2, Search, BookOpen, FileText, ArrowLeft, RefreshCw } from 'lucide-react';
+import { Plus, Minus, Upload, X, Save, Edit3, Trash2, Search, BookOpen, FileText, ArrowLeft, RefreshCw } from 'lucide-react';
 import { useAuth } from '../store/AuthContext';
 import { toast } from 'react-hot-toast';
 import AdNavbar from '../components/AdNavbar';
@@ -17,13 +17,13 @@ const CreateBlog = () => {
   const initialFormState = {
     title: '',
     author: '',
+    references: [''],
     sections: [
       {
         heading: '',
         subHeading: '',
         body: '',
-        images: [],
-        references: ['']
+        images: []
       }
     ]
   };
@@ -72,23 +72,30 @@ const CreateBlog = () => {
   };
 
   const handleStartEdit = (blog) => {
+    const legacyReferences = Array.isArray(blog.sections)
+      ? blog.sections.flatMap((section) => Array.isArray(section.references) ? section.references : [])
+      : [];
+
     setEditingBlogId(blog.id || blog.blogId);
     setFormData({
       title: blog.title || '',
       author: blog.author || '',
+      references: Array.isArray(blog.references) && blog.references.length > 0
+        ? blog.references
+        : typeof blog.references === 'string' && blog.references.trim()
+          ? blog.references.split(/\r?\n/).filter(Boolean)
+          : legacyReferences.length > 0 ? legacyReferences : [''],
       sections: blog.sections && blog.sections.length > 0 ? blog.sections.map(sec => ({
         heading: sec.heading || '',
         subHeading: sec.subHeading || '',
         body: sec.body || '',
-        images: sec.images || [],
-        references: sec.references && sec.references.length > 0 ? sec.references : ['']
+        images: sec.images || []
       })) : [
         {
           heading: '',
           subHeading: '',
           body: '',
-          images: [],
-          references: ['']
+          images: []
         }
       ]
     });
@@ -119,22 +126,8 @@ const CreateBlog = () => {
     setFormData({ ...formData, sections: updatedSections });
   };
 
-  const handleReferenceChange = (sectionIndex, refIndex, value) => {
-    const updatedSections = [...formData.sections];
-    updatedSections[sectionIndex].references[refIndex] = value;
-    setFormData({ ...formData, sections: updatedSections });
-  };
-
-  const addReference = (sectionIndex) => {
-    const updatedSections = [...formData.sections];
-    updatedSections[sectionIndex].references.push('');
-    setFormData({ ...formData, sections: updatedSections });
-  };
-
-  const removeReference = (sectionIndex, refIndex) => {
-    const updatedSections = [...formData.sections];
-    updatedSections[sectionIndex].references.splice(refIndex, 1);
-    setFormData({ ...formData, sections: updatedSections });
+  const handleReferencesChange = (value) => {
+    setFormData({ ...formData, references: value.split(/\r?\n/) });
   };
 
   const addSection = () => {
@@ -146,8 +139,7 @@ const CreateBlog = () => {
           heading: '',
           subHeading: '',
           body: '',
-          images: [],
-          references: ['']
+          images: []
         }
       ]
     });
@@ -558,48 +550,25 @@ const CreateBlog = () => {
                       </div>
                     </div>
 
-                    {/* References */}
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <label className="block text-sm font-medium text-gray-300">
-                          Legal Citations / References
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => addReference(sectionIndex)}
-                          className="flex items-center gap-1 text-blue-400 hover:text-blue-300 text-xs transition-colors"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Add Link</span>
-                        </button>
-                      </div>
-
-                      <div className="space-y-2">
-                        {section.references.map((reference, refIndex) => (
-                          <div key={refIndex} className="flex items-center gap-2">
-                            <LinkIcon className="w-4 h-4 text-gray-500" />
-                            <input
-                              type="url"
-                              value={reference}
-                              onChange={(e) => handleReferenceChange(sectionIndex, refIndex, e.target.value)}
-                              className="flex-1 px-4 py-2 bg-black/50 border border-gray-700 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
-                              placeholder="https://law-reference.org/case-123"
-                            />
-                            {section.references.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => removeReference(sectionIndex, refIndex)}
-                                className="text-red-400 hover:text-red-300 p-1"
-                              >
-                                <X className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
                   </div>
                 ))}
+              </div>
+
+              {/* Article References */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                  <h3 className="text-lg font-semibold text-blue-400">
+                    3. REFERENCES
+                  </h3>
+                </div>
+
+                <textarea
+                  value={formData.references.join('\n')}
+                  onChange={(e) => handleReferencesChange(e.target.value)}
+                  className="w-full px-4 py-3 bg-black/50 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-y"
+                  placeholder={'Enter references or citations here.\nPlain text and hyperlinks are both supported:\nSmith v. Jones, 123 A.2d 456\nhttps://example.com/case'}
+                  rows={8}
+                />
               </div>
 
               {/* Submit Buttons */}
