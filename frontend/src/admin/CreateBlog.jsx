@@ -194,10 +194,6 @@ const CreateBlog = () => {
         throw new Error('Title and author are required');
       }
 
-      if (formData.sections.some(section => !section.heading.trim())) {
-        throw new Error('All sections must have a heading');
-      }
-
       if (editingBlogId) {
         // UPDATE Existing Blog
         await updateBlog(editingBlogId, formData);
@@ -480,7 +476,7 @@ const CreateBlog = () => {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
                         <label className="block text-sm font-medium text-gray-300 mb-2">
-                          Heading *
+                          Heading (Optional)
                         </label>
                         <input
                           type="text"
@@ -488,7 +484,6 @@ const CreateBlog = () => {
                           onChange={(e) => handleInputChange(sectionIndex, 'heading', e.target.value)}
                           className="w-full px-4 py-3 bg-black/50 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                           placeholder="Section main heading"
-                          required
                         />
                       </div>
 
