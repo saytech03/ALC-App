@@ -21,8 +21,17 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import AdNavbar from '../components/AdNavbar';
+import Time12HourInput from '../components/Time12HourInput';
 import { useAuth } from '../store/AuthContext';
 import authService from '../store/authService';
+import {
+  formatServerDateTimeIst12Hour,
+  formatTime12Hour,
+  isEndTimeAfterStartTime,
+  isIstDateTimeAfter,
+  parseTimeTo24Hour,
+  utcServerDateTimeToIstParts,
+} from '../utils/timeFormat';
 
 const initialUpcomingForm = {
   image: null,
@@ -46,7 +55,7 @@ const initialArchivedForm = {
   image2: null,
 };
 
-const toTimeInput = (value) => (value ? String(value).slice(0, 5) : '');
+const toTimeInput = (value) => parseTimeTo24Hour(value ? String(value) : '');
 const eventStatus = (event) => event?.statusLabel?.replace('archieved', 'archived') || (event?.status ? 'upcoming' : 'archived');
 
 const readApiMessage = (error, fallback) => {
@@ -104,13 +113,36 @@ const UpcomingFields = ({ form, setFormValue, setImageValue, preview, setPreview
     <Field label="Event Date *">
       <input type="date" className={inputClass} value={form.eventDate} onChange={(e) => setFormValue('eventDate', e.target.value)} required={createMode} />
     </Field>
-    <div className="grid grid-cols-2 gap-3">
-      <Field label="Start Time *">
-        <input type="time" className={inputClass} value={form.eventStartTime} onChange={(e) => setFormValue('eventStartTime', e.target.value)} required={createMode} />
-      </Field>
-      <Field label="End Time *">
-        <input type="time" className={inputClass} value={form.eventEndTime} onChange={(e) => setFormValue('eventEndTime', e.target.value)} required={createMode} />
-      </Field>
+    <div className="md:col-span-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Field label="Start Time (IST, AM/PM) *">
+          <Time12HourInput
+            value={form.eventStartTime}
+            onChange={(next) => setFormValue('eventStartTime', next)}
+            required={createMode}
+            labelPrefix="Start time"
+          />
+          {form.eventStartTime && (
+            <span className="mt-1 block text-xs text-gray-500">Selected: {formatTime12Hour(form.eventStartTime)} IST</span>
+          )}
+        </Field>
+        <Field label="End Time (IST, AM/PM) *">
+          <Time12HourInput
+            value={form.eventEndTime}
+            onChange={(next) => setFormValue('eventEndTime', next)}
+            required={createMode}
+            labelPrefix="End time"
+          />
+          {form.eventEndTime && (
+            <span className="mt-1 block text-xs text-gray-500">Selected: {formatTime12Hour(form.eventEndTime)} IST</span>
+          )}
+        </Field>
+      </div>
+      {form.eventStartTime && form.eventEndTime && !isEndTimeAfterStartTime(form.eventStartTime, form.eventEndTime) && (
+        <p className="mt-2 text-xs font-medium text-red-600">
+          End time must be after start time.
+        </p>
+      )}
     </div>
     <Field label="Event Overview *">
       <textarea className={inputClass} rows={5} value={form.eventOverview} onChange={(e) => setFormValue('eventOverview', e.target.value)} required={createMode} />
@@ -160,8 +192,10 @@ const CreateEvent = () => {
   const [participants, setParticipants] = useState([]);
   const [participantsLoading, setParticipantsLoading] = useState(false);
   const [registrationWindow, setRegistrationWindow] = useState({
-    registration_open_from: '',
-    registration_open_until: '',
+    fromDate: '',
+    fromTime: '',
+    untilDate: '',
+    untilTime: '',
   });
   const [notification, setNotification] = useState({ subject: '', content: '' });
 
@@ -273,10 +307,27 @@ const CreateEvent = () => {
     );
     setTakeaways(selectedEvent.archievedEventKeyTakeaways?.length ? selectedEvent.archievedEventKeyTakeaways : ['']);
     setParticipants([]);
+
+    const openFromIst = utcServerDateTimeToIstParts(selectedEvent.registrationOpenFrom);
+    const openUntilIst = utcServerDateTimeToIstParts(selectedEvent.registrationOpenUntil);
+    setRegistrationWindow({
+      fromDate: openFromIst.date,
+      fromTime: openFromIst.time24,
+      untilDate: openUntilIst.date,
+      untilTime: openUntilIst.time24,
+    });
   }, [selectedEvent]);
 
   const handleCreate = async (event) => {
     event.preventDefault();
+    if (!createForm.eventStartTime || !createForm.eventEndTime) {
+      toast.error('Please select both start time and end time.');
+      return;
+    }
+    if (!isEndTimeAfterStartTime(createForm.eventStartTime, createForm.eventEndTime)) {
+      toast.error('End time must be after start time.');
+      return;
+    }
     setLoading(true);
     try {
       const response = await authService.createUpcomingEvent(createForm);
@@ -294,6 +345,10 @@ const CreateEvent = () => {
 
   const handleUpdateUpcoming = async (event) => {
     event.preventDefault();
+    if (upcomingForm.eventStartTime && upcomingForm.eventEndTime && !isEndTimeAfterStartTime(upcomingForm.eventStartTime, upcomingForm.eventEndTime)) {
+      toast.error('End time must be after start time.');
+      return;
+    }
     setLoading(true);
     try {
       const response = await authService.updateUpcomingEvent(selectedEventId, upcomingForm);
@@ -374,10 +429,23 @@ const CreateEvent = () => {
 
   const updateRegistrationWindow = async (event) => {
     event.preventDefault();
+    const { fromDate, fromTime, untilDate, untilTime } = registrationWindow;
+    if (!fromDate || !fromTime || !untilDate || !untilTime) {
+      toast.error('Please select date and 12-hour AM/PM time for both opening and closing times.');
+      return;
+    }
+    if (!isIstDateTimeAfter(fromDate, fromTime, untilDate, untilTime)) {
+      toast.error('Registration closing time must be after opening time.');
+      return;
+    }
     setLoading(true);
     try {
-      const response = await authService.updateEventRegistrationWindow(selectedEventId, registrationWindow);
+      const response = await authService.updateEventRegistrationWindow(selectedEventId, {
+        registration_open_from: `${fromDate}T${fromTime}`,
+        registration_open_until: `${untilDate}T${untilTime}`,
+      });
       toast.success(response.message || 'Registration window updated.');
+      searchEvents();
     } catch (error) {
       if (handleAuthFailure(error)) return;
       toast.error(readApiMessage(error, 'Failed to update registration window.'));
@@ -504,6 +572,8 @@ const CreateEvent = () => {
                   <div className="space-y-3">
                     {events.map((event) => {
                       const speakerSummary = event.archievedEventSpeakerName || event.eventSpeakerOverview;
+                      const start12 = formatTime12Hour(event.eventStartTime);
+                      const end12 = formatTime12Hour(event.eventEndTime);
                       return (
                         <button key={event.eventId} onClick={() => setSelectedEvent(event)} className={`w-full rounded-xl border p-4 text-left transition ${selectedEvent?.eventId === event.eventId ? 'border-blue-500 bg-blue-50' : 'border-gray-200 bg-white hover:border-gray-300'}`}>
                           <div className="flex items-center justify-between gap-3">
@@ -512,6 +582,12 @@ const CreateEvent = () => {
                           </div>
                           {speakerSummary && (
                             <p className="mt-1 line-clamp-1 text-xs text-gray-600">{speakerSummary}</p>
+                          )}
+                          {(event.eventDate || start12) && (
+                            <p className="mt-1 text-xs text-gray-500">
+                              {event.eventDate || event.archievedEventDate || ''}
+                              {start12 ? ` · ${start12}${end12 ? ` – ${end12}` : ''} IST` : ''}
+                            </p>
                           )}
                           <p className="mt-1 text-xs text-gray-400">{event.eventId}</p>
                         </button>
@@ -547,7 +623,12 @@ const CreateEvent = () => {
                           <div>
                             <p className="text-sm font-semibold text-blue-600">{selectedEvent.eventId}</p>
                             <h2 className="text-2xl font-bold text-gray-900">{selectedEvent.eventName || selectedEvent.archievedEventName || 'Event details'}</h2>
-                            <p className="text-sm text-gray-500">Current status: {selectedStatus}</p>
+                            <p className="text-sm text-gray-500">
+                              Current status: {selectedStatus}
+                              {selectedEvent.eventStartTime && (
+                                <> · {formatTime12Hour(selectedEvent.eventStartTime)}{selectedEvent.eventEndTime ? ` – ${formatTime12Hour(selectedEvent.eventEndTime)}` : ''} IST</>
+                              )}
+                            </p>
                           </div>
                           <div className="flex flex-wrap gap-2">
                             {selectedStatus === 'upcoming' && (
@@ -574,9 +655,32 @@ const CreateEvent = () => {
 
                           <form onSubmit={updateRegistrationWindow} className="space-y-4 rounded-xl border border-gray-200 bg-white p-5">
                           <h3 className="flex items-center gap-2 text-lg font-semibold"><Clock className="h-5 w-5" /> Registration Window</h3>
-                          <p className="text-sm text-gray-500">Enter the registration opening and closing time in IST.</p>
-                          <Field label="Open From *"><input type="datetime-local" className={inputClass} value={registrationWindow.registration_open_from} onChange={(e) => setFormValue(setRegistrationWindow, 'registration_open_from', e.target.value)} required /></Field>
-                          <Field label="Open Until *"><input type="datetime-local" className={inputClass} value={registrationWindow.registration_open_until} onChange={(e) => setFormValue(setRegistrationWindow, 'registration_open_until', e.target.value)} required /></Field>
+                          <p className="text-sm text-gray-500">Enter the registration opening and closing time in IST (12-hour AM/PM).</p>
+                          {(selectedEvent.registrationOpenFrom || selectedEvent.registrationOpenUntil) && (
+                            <div className="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">
+                              Current window:{' '}
+                              <strong>{formatServerDateTimeIst12Hour(selectedEvent.registrationOpenFrom) || 'Not set'}</strong>
+                              {' → '}
+                              <strong>{formatServerDateTimeIst12Hour(selectedEvent.registrationOpenUntil) || 'Not set'}</strong>
+                            </div>
+                          )}
+                          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                            <Field label="Open From Date *">
+                              <input type="date" className={inputClass} value={registrationWindow.fromDate} onChange={(e) => setFormValue(setRegistrationWindow, 'fromDate', e.target.value)} required />
+                            </Field>
+                            <Field label="Open From Time (IST, AM/PM) *">
+                              <Time12HourInput value={registrationWindow.fromTime} onChange={(next) => setFormValue(setRegistrationWindow, 'fromTime', next)} required labelPrefix="Registration open time" />
+                            </Field>
+                            <Field label="Open Until Date *">
+                              <input type="date" className={inputClass} value={registrationWindow.untilDate} onChange={(e) => setFormValue(setRegistrationWindow, 'untilDate', e.target.value)} required />
+                            </Field>
+                            <Field label="Open Until Time (IST, AM/PM) *">
+                              <Time12HourInput value={registrationWindow.untilTime} onChange={(next) => setFormValue(setRegistrationWindow, 'untilTime', next)} required labelPrefix="Registration close time" />
+                            </Field>
+                          </div>
+                          {registrationWindow.fromDate && registrationWindow.fromTime && registrationWindow.untilDate && registrationWindow.untilTime && !isIstDateTimeAfter(registrationWindow.fromDate, registrationWindow.fromTime, registrationWindow.untilDate, registrationWindow.untilTime) && (
+                            <p className="text-xs font-medium text-red-600">Registration closing time must be after opening time.</p>
+                          )}
                           <button disabled={loading} className="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-5 py-3 font-semibold text-white hover:bg-black"><Calendar className="h-4 w-4" /> Set Window</button>
                         </form>
                         </>

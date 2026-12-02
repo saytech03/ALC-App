@@ -4,13 +4,14 @@ import { ArrowRight, Calendar, Clock, MapPin, RefreshCw, Sparkles, User } from '
 import Navbar from '../components/Navbar';
 import AltNavbar from '../components/AltNavbar';
 import authService from '../store/authService';
+import { formatTime12Hour } from '../utils/timeFormat';
 
 const formatDate = (value) => {
   if (!value) return 'Date to be announced';
   return new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
 };
 
-const formatTime = (value) => (value ? String(value).slice(0, 5) : '');
+const formatTime = (value) => formatTime12Hour(value ? String(value) : '');
 
 const getStatus = (event) => event?.statusLabel?.replace('archieved', 'archived') || (event?.status ? 'upcoming' : 'archived');
 
