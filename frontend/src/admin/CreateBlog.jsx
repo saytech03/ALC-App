@@ -5,6 +5,8 @@ import { useAuth } from '../store/AuthContext';
 import { toast } from 'react-hot-toast';
 import AdNavbar from '../components/AdNavbar';
 
+const MAX_BLOG_IMAGE_SIZE = 20 * 1024 * 1024;
+
 const CreateBlog = () => {
   const [activeTab, setActiveTab] = useState('manage'); // 'manage' or 'editor'
   const [editingBlogId, setEditingBlogId] = useState(null); // null if creating, string if editing
@@ -155,16 +157,30 @@ const CreateBlog = () => {
 
   const handleImageUpload = (sectionIndex, event) => {
     const files = Array.from(event.target.files);
+    const validFiles = files.filter((file) => {
+      if (file.size > MAX_BLOG_IMAGE_SIZE) {
+        toast.error(`${file.name} exceeds the 20 MB image size limit.`);
+        return false;
+      }
+      return true;
+    });
+
+    if (validFiles.length === 0) {
+      event.target.value = '';
+      return;
+    }
+
     const updatedSections = [...formData.sections];
     
     updatedSections[sectionIndex].images = [
       ...updatedSections[sectionIndex].images,
-      ...files
+      ...validFiles
     ];
     
     setFormData({ ...formData, sections: updatedSections });
-    const newPreviews = files.map(file => URL.createObjectURL(file));
+    const newPreviews = validFiles.map(file => URL.createObjectURL(file));
     setImagePreviews(prev => [...prev, ...newPreviews]);
+    event.target.value = '';
   };
 
   const removeImage = (sectionIndex, imageIndex) => {
@@ -517,6 +533,7 @@ const CreateBlog = () => {
                           <div className="flex flex-col items-center justify-center pt-4 pb-4">
                             <Upload className="w-6 h-6 text-gray-400 mb-1" />
                             <p className="text-xs text-gray-400">Click to upload section graphics</p>
+                            <p className="mt-1 text-xs text-gray-500">Maximum 20 MB per image</p>
                           </div>
                           <input
                             type="file"
