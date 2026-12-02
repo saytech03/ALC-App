@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
+  AlertCircle,
   Archive,
   Bell,
   Calendar,
@@ -19,6 +21,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import AdNavbar from '../components/AdNavbar';
+import { useAuth } from '../store/AuthContext';
 import authService from '../store/authService';
 
 const initialUpcomingForm = {
@@ -47,8 +50,29 @@ const toTimeInput = (value) => (value ? String(value).slice(0, 5) : '');
 const eventStatus = (event) => event?.statusLabel?.replace('archieved', 'archived') || (event?.status ? 'upcoming' : 'archived');
 
 const readApiMessage = (error, fallback) => {
-  if (error?.status === 413) return 'Maximum upload size exceeded. Please use a smaller image.';
-  return error?.message || fallback;
+  if (error?.status === 401 || error?.code === 'SESSION_EXPIRED') {
+    return 'Your admin session has expired. Please sign in again.';
+  }
+  if (error?.status === 403) {
+    return 'You do not have permission to access this admin feature. Please sign in with an authorized admin account.';
+  }
+  if (error?.status === 404) {
+    return error?.data?.message || 'Requested event could not be found.';
+  }
+  if (error?.status === 413) {
+    return 'Maximum upload size exceeded. Please use a smaller image.';
+  }
+  if (error?.status === 429) {
+    return 'Too many requests. Please wait a moment and try again.';
+  }
+  if (error?.status >= 500) {
+    return 'The server ran into a problem while processing your request. Please try again shortly.';
+  }
+  const msg = error?.message || '';
+  if (!msg || /status\s+\d{3}/i.test(msg)) {
+    return fallback;
+  }
+  return msg;
 };
 
 const inputClass = 'w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
@@ -119,8 +143,12 @@ const CreateEvent = () => {
   const [filters, setFilters] = useState({ eventId: '', status: 'all' });
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState('');
+  const [searchAuthError, setSearchAuthError] = useState(false);
   const [events, setEvents] = useState([]);
   const [selectedEvent, setSelectedEvent] = useState(null);
+
+  const { adminLogout } = useAuth();
+  const navigate = useNavigate();
 
   const [upcomingForm, setUpcomingForm] = useState(initialUpcomingForm);
   const [upcomingPreview, setUpcomingPreview] = useState('');
@@ -170,9 +198,20 @@ const CreateEvent = () => {
     archievedEventKeyTakeaways: JSON.stringify(takeaways.map((item) => item.trim()).filter(Boolean)),
   });
 
+  const handleAuthFailure = useCallback((error) => {
+    if (error?.status === 401 || error?.code === 'SESSION_EXPIRED') {
+      adminLogout();
+      toast.error('Your admin session has expired. Please sign in again.');
+      navigate('/admin-75321?reason=expired', { replace: true });
+      return true;
+    }
+    return false;
+  }, [adminLogout, navigate]);
+
   const searchEvents = useCallback(async () => {
     setSearchLoading(true);
     setSearchError('');
+    setSearchAuthError(false);
     try {
       const response = await authService.searchEvents({
         eventId: filters.eventId.trim(),
@@ -184,19 +223,22 @@ const CreateEvent = () => {
     } catch (error) {
       setEvents([]);
       setSelectedEvent(null);
-      setSearchError(readApiMessage(error, 'Unable to load events.'));
+      if (handleAuthFailure(error)) return;
+      setSearchAuthError(error?.status === 403);
+      setSearchError(readApiMessage(error, 'Unable to load events right now. Please try again.'));
     } finally {
       setSearchLoading(false);
     }
-  }, [filters.eventId, filters.status]);
+  }, [filters.eventId, filters.status, handleAuthFailure]);
 
   useEffect(() => {
+    if (activeTab !== 'manage') return;
     const searchTimer = setTimeout(() => {
       searchEvents();
     }, 300);
 
     return () => clearTimeout(searchTimer);
-  }, [filters.eventId, filters.status, searchEvents]);
+  }, [activeTab, filters.eventId, filters.status, searchEvents]);
 
   useEffect(() => {
     if (!selectedEvent) return;
@@ -243,6 +285,7 @@ const CreateEvent = () => {
       setCreatePreview('');
       toast.success(`${response.message || 'Upcoming event created.'} ID: ${response.data?.eventId}`);
     } catch (error) {
+      if (handleAuthFailure(error)) return;
       toast.error(readApiMessage(error, 'Failed to create event.'));
     } finally {
       setLoading(false);
@@ -258,6 +301,7 @@ const CreateEvent = () => {
       toast.success(response.message || 'Upcoming event updated.');
       searchEvents();
     } catch (error) {
+      if (handleAuthFailure(error)) return;
       toast.error(readApiMessage(error, 'Failed to update upcoming event.'));
     } finally {
       setLoading(false);
@@ -274,6 +318,7 @@ const CreateEvent = () => {
       toast.success(response.message || 'Event status changed to archived.');
       searchEvents();
     } catch (error) {
+      if (handleAuthFailure(error)) return;
       toast.error(readApiMessage(error, 'Failed to archive event.'));
     } finally {
       setLoading(false);
@@ -289,6 +334,7 @@ const CreateEvent = () => {
       toast.success(response.message || 'Archived event updated.');
       searchEvents();
     } catch (error) {
+      if (handleAuthFailure(error)) return;
       toast.error(readApiMessage(error, 'Failed to update archived event.'));
     } finally {
       setLoading(false);
@@ -304,6 +350,7 @@ const CreateEvent = () => {
       setEvents((current) => current.filter((event) => event.eventId !== selectedEventId));
       setSelectedEvent(null);
     } catch (error) {
+      if (handleAuthFailure(error)) return;
       toast.error(readApiMessage(error, 'Failed to delete event.'));
     } finally {
       setLoading(false);
@@ -318,6 +365,7 @@ const CreateEvent = () => {
       setParticipants(response.data || []);
       toast.success(response.message || 'Participants loaded.');
     } catch (error) {
+      if (handleAuthFailure(error)) return;
       toast.error(readApiMessage(error, 'Unable to load participants.'));
     } finally {
       setParticipantsLoading(false);
@@ -331,6 +379,7 @@ const CreateEvent = () => {
       const response = await authService.updateEventRegistrationWindow(selectedEventId, registrationWindow);
       toast.success(response.message || 'Registration window updated.');
     } catch (error) {
+      if (handleAuthFailure(error)) return;
       toast.error(readApiMessage(error, 'Failed to update registration window.'));
     } finally {
       setLoading(false);
@@ -345,6 +394,7 @@ const CreateEvent = () => {
       setNotification({ subject: '', content: '' });
       toast.success(response.message || 'Broadcast email queued successfully.');
     } catch (error) {
+      if (handleAuthFailure(error)) return;
       toast.error(readApiMessage(error, 'Failed to send notification.'));
     } finally {
       setLoading(false);
@@ -405,7 +455,26 @@ const CreateEvent = () => {
                         Search
                       </button>
                     </div>
-                    {searchError && <p className="mt-3 text-sm text-red-600">{searchError}</p>}
+                    {searchError && (
+                      <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                          <span>{searchError}</span>
+                        </div>
+                        {searchAuthError && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              adminLogout();
+                              navigate('/admin-75321', { replace: true });
+                            }}
+                            className="mt-2 text-xs font-semibold text-red-800 underline hover:text-red-900"
+                          >
+                            Sign in with an authorized admin account
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="space-y-3">
