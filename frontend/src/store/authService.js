@@ -276,8 +276,11 @@ class AuthService {
 
   getRequiredAdminToken(adminToken) {
     const token = adminToken || this.getAdminToken();
-    if (!token) {
-      throw new Error('Admin authentication required. Please login again.');
+    if (!token || this.isTokenExpired(token)) {
+      const error = new Error('Your admin session has expired. Please sign in again.');
+      error.status = 401;
+      error.code = 'SESSION_EXPIRED';
+      throw error;
     }
     return token;
   }
@@ -288,11 +291,23 @@ class AuthService {
     try {
       responseData = responseText ? JSON.parse(responseText) : {};
     } catch {
-      responseData = { message: responseText };
+      responseData = {};
     }
 
     if (!response.ok) {
-      const error = new Error(responseData.message || responseData.detail || `Request failed with status ${response.status}`);
+      let message = responseData.message || responseData.detail;
+      if (!message) {
+        if (response.status === 401) {
+          message = 'Your admin session has expired. Please sign in again.';
+        } else if (response.status === 403) {
+          message = 'You do not have permission to access admin event tools. Please sign in with an authorized admin account.';
+        } else if (response.status === 413) {
+          message = 'Maximum upload size exceeded. Please use a smaller image.';
+        } else {
+          message = 'Unable to complete the event request. Please try again.';
+        }
+      }
+      const error = new Error(message);
       error.status = response.status;
       error.data = responseData;
       throw error;
@@ -371,14 +386,16 @@ class AuthService {
   }
 
   async searchEvents(filters = {}, adminToken) {
-    const token = adminToken || this.getAdminToken();
+    const token = this.getRequiredAdminToken(adminToken);
     const params = new URLSearchParams();
     if (filters.eventId) params.set('event_id', filters.eventId);
     if (filters.status && filters.status !== 'all') params.set('status', filters.status);
 
     const query = params.toString() ? `?${params.toString()}` : '';
-    const headers = { 'Accept': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const headers = {
+      'Accept': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    };
 
     const response = await fetch(`${this.baseURL}${API_CONFIG.ENDPOINTS.EVENT.SEARCH}${query}`, {
       method: 'GET',
@@ -389,9 +406,11 @@ class AuthService {
   }
 
   async getEventParticipants(eventId, adminToken) {
-    const token = adminToken || this.getAdminToken();
-    const headers = { 'Accept': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const token = this.getRequiredAdminToken(adminToken);
+    const headers = {
+      'Accept': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    };
 
     const response = await fetch(`${this.baseURL}${API_CONFIG.ENDPOINTS.EVENT.PARTICIPANTS}?event_id=${encodeURIComponent(eventId)}`, {
       method: 'GET',
@@ -416,14 +435,17 @@ class AuthService {
   }
 
   async updateEventRegistrationWindow(eventId, windowData, adminToken) {
-    const token = adminToken || this.getAdminToken();
+    const token = this.getRequiredAdminToken(adminToken);
     const normalizedWindowData = {
       registration_open_from: this.convertIstInputToServerDateTime(windowData.registration_open_from),
       registration_open_until: this.convertIstInputToServerDateTime(windowData.registration_open_until),
     };
 
-    const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    };
 
     const response = await fetch(`${this.baseURL}${API_CONFIG.ENDPOINTS.EVENT.REGISTRATION_WINDOW}?event_id=${encodeURIComponent(eventId)}`, {
       method: 'PUT',
@@ -435,9 +457,12 @@ class AuthService {
   }
 
   async notifyEventParticipants(eventId, notificationData, adminToken) {
-    const token = adminToken || this.getAdminToken();
-    const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const token = this.getRequiredAdminToken(adminToken);
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    };
 
     const response = await fetch(`${this.baseURL}${API_CONFIG.ENDPOINTS.EVENT.NOTIFY_PARTICIPANTS}?event_id=${encodeURIComponent(eventId)}`, {
       method: 'POST',
@@ -449,9 +474,11 @@ class AuthService {
   }
 
   async deleteEvent(eventId, adminToken) {
-    const token = adminToken || this.getAdminToken();
-    const headers = { 'Accept': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const token = this.getRequiredAdminToken(adminToken);
+    const headers = {
+      'Accept': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    };
 
     const response = await fetch(`${this.baseURL}${API_CONFIG.ENDPOINTS.EVENT.DELETE}?event_id=${encodeURIComponent(eventId)}`, {
       method: 'DELETE',
