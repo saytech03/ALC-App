@@ -19,8 +19,8 @@ const MembersPage = () => {
       id: 2,
       name: "Priyanshu Kar",
       position: "Founder & Chairperson",
-      info: "Incoming Associate at Nishith Desai Associates",
-      detailedInfo: "Priyanshu Kar is an incoming associate at Nishith Desai Associates and an alumnus of the WB National University of Juridical Sciences, Kolkata. He is a heritage and art enthusiast by passion and a lawyer by profession. His enthusiasm for studying the legal aspects of art and culture has prompted the foundation of the Art Law Communion.",
+      info: "Associate at Nishith Desai Associates",
+      detailedInfo: "Priyanshu Kar is a practicing Advocate and an Associate at Nishith Desai Associates. He did his B.A. LLB (Hons). at the WB National University of Juridical Sciences, Kolkata. He is a heritage and art enthusiast by passion and a lawyer by profession. His enthusiasm for studying the legal aspects of art and culture has prompted the foundation of the Art Law Communion.",
       image: "./member1.png"
     },
     {
@@ -50,7 +50,7 @@ const MembersPage = () => {
     {
       id: 6,
       name: "Abhishikta Das",
-      position: "Member",
+      position: "Member, Outreach Head",
       info: "Law student at Jogesh Chandra Chaudhuri Law College, Kolkata",
       detailedInfo: "Abhishikta Das is a law student with a deep passion for art and creativity. Beyond legal studies, she enjoys singing, dancing, drawing, making crafts, and discovering new music. Her fascination with the intersection of law and culture naturally drew her to the field of Art Law. She is enthusiastic about exploring the history of art, contemporary developments in the art world, and the legal issues surrounding them. She believes that creativity, culture, and a touch of legal drama make her imperfectly perfect.",
       image: "./member6.jpeg"
@@ -58,7 +58,7 @@ const MembersPage = () => {
     {
       id: 7,
       name: "Vidushi Pandey",
-      position: "Member",
+      position: "Member, Design Head",
       info: "Second year law student at the National Forensic Sciences University, Delhi",
       detailedInfo: "Vidushi Pandey is a second year law student at the National Forensic Sciences University, Delhi. Having pursued Kathak for several years, she has developed a deep appreciation for the cultural and creative value of the arts. She is particularly interested in exploring how law can engage with and support artistic and cultural spaces.",
       image: "./member7.jpeg"
@@ -79,7 +79,7 @@ const MembersPage = () => {
       id: 9,
       name: "Sayantan Pramanik",
       position: "Frontend Developer",
-      info: "First year masters student at Jadavpur University.",
+      info: "Second year masters student at Jadavpur University.",
       detailedInfo: "Sayantan Pramanik is currently pursuing his Master's degree in Computer Science & Engineering at Jadavpur University, having completed his Bachelor's from the Heritage Institute of Technology. Deeply devoted to enriching his knowledge in Machine Learning, he is also a passionate application developer. For the Art Law Communion, he spearheaded the frontend development and managed the seamless integration of backend systems, bringing the digital platform to life.",
       image: "./webmember2.jpeg" // Placeholder image
     }
