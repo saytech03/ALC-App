@@ -33,11 +33,15 @@ const Blog = () => {
             likes: 1,
             popularity: 90,
             featured: idx === 0,
-            realUrl: b.sections && b.sections[0]?.references?.[0] ? b.sections[0].references[0] : null,
+            realUrl: (Array.isArray(b.references) && b.references[0])
+              || (typeof b.references === 'string' && b.references.trim().match(/https?:\/\/[^\s]+/)?.[0])
+              || (b.sections && b.sections[0]?.references?.[0])
+              || null,
             image: b.sections && b.sections[0]?.images?.[0] ? b.sections[0].images[0] : "./birlawabs.png",
             subheadings: Array.isArray(b.sections) && b.sections.length > 0
               ? b.sections.map(section => section?.heading || section?.subHeading || 'Overview').filter(Boolean)
               : ['Overview'],
+            references: b.references,
             sections: b.sections
           }));
           setApiBlogs(formatted);
