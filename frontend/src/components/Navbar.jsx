@@ -56,27 +56,12 @@ const UserDropdown = ({ size = 20 }) => {
 
 const Navbar = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isScrolled, setIsScrolled] = useState(false);
   const navigate = useNavigate();
   
   const toggleMobileMenu = () => setIsMobileMenuOpen(!isMobileMenuOpen);
-    
-  useEffect(() => {
-    const handleScroll = () => {
-      const scrollTop = window.scrollY;
-      setIsScrolled(scrollTop > 50);
-    };
-
-    window.addEventListener('scroll', handleScroll);
-    return () => {
-      window.removeEventListener('scroll', handleScroll);
-    };
-  }, []);
 
   return (
-    <header className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-      isScrolled ? 'bg-black' : 'bg-transparent'
-    }`}>
+    <header className="fixed top-0 left-0 right-0 z-[100] border-b border-white/10 bg-black/95 shadow-lg shadow-black/20 backdrop-blur-xl transition-colors duration-300">
       <div className="max-w-6xl mx-auto flex items-center justify-between p-4">
         {/* Logo - Far Left */}
         <div className="flex items-center ml-2">

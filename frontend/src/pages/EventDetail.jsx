@@ -95,7 +95,7 @@ const EventDetail = () => {
   return (
     <div className="relative min-h-screen bg-black">
       <div className="absolute inset-0 bg-gradient-to-br from-gray-400 to-blue-400 z-0">
-        <div className="absolute inset-0 bg-gray-600 opacity-100 z-0" style={{ backgroundImage: `url('/shrine.jpg')`, filter: 'brightness(0.9) contrast(1.1)' }} />
+        <div className="absolute inset-0 bg-gray-600 opacity-100 z-0" style={{ backgroundImage: `url('/multi.jpeg')`, filter: 'brightness(0.5) contrast(1.1)' }} />
       </div>
 
       {backPath.includes('/eventsh') ? <AltNavbar /> : <Navbar />}
@@ -107,8 +107,8 @@ const EventDetail = () => {
         {event && !loading && !error && (
           <>
             <div className="mb-12 text-center">
-              <h1 className="mb-4 text-4xl font-bold text-gray-900 md:text-5xl">{title}</h1>
-              <div className="flex flex-col items-center justify-center gap-4 text-gray-600 md:flex-row">
+              <h1 className="mb-4 text-4xl font-bold text-white md:text-5xl">{title}</h1>
+              <div className="flex flex-col items-center justify-center gap-4 text-white md:flex-row">
                 <p className="text-lg font-medium">{speaker || 'ArtLawCommunion'}</p>
                 <span className="hidden md:block">-</span>
                 <p className="text-lg">{designation}</p>
@@ -132,8 +132,8 @@ const EventDetail = () => {
             )}
 
             <div className="prose prose-lg max-w-none">
-              {event.eventOverview && <p className="mb-6 leading-relaxed text-gray-700">{event.eventOverview}</p>}
-              {event.eventSpeakerOverview && <p className="mb-6 leading-relaxed text-gray-700">{event.eventSpeakerOverview}</p>}
+              {event.eventOverview && <p className="mb-6 leading-relaxed text-white">{event.eventOverview}</p>}
+              {event.eventSpeakerOverview && <p className="mb-6 leading-relaxed text-white">{event.eventSpeakerOverview}</p>}
 
               {detailEntries.map(([heading, detail], index) => (
                 <div key={heading} className={`${index % 2 === 0 ? 'border-blue-500 bg-blue-50' : 'border-green-500 bg-green-50'} mb-6 border-l-4 py-4 pl-6`}>

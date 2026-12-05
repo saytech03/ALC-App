@@ -291,7 +291,7 @@ const HomePage_ = () => {
       </div>
 
       {/* ===== Testimonials Section — Glass Transparent ===== */}
-      <div className="relative w-full overflow-hidden py-16 md:py-20">
+      <div className="relative z-20 w-full scroll-mt-24 overflow-hidden border-t border-white/10 bg-[#0b1020]/95 py-16 md:py-20">
         <div className="absolute inset-0 bg-white/5 backdrop-blur-md" />
 
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
